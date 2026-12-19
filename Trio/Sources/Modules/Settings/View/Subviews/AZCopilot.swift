@@ -243,7 +243,14 @@ struct AZCopilot: View {
             Section {
                 NavigationLink { SmartFoodView() } label: { Label("Pasto intelligente", systemImage: "fork.knife") }
                 NavigationLink { AZReview(routines: routines) } label: { Label("Abitudini e glicemia", systemImage: "chart.xyaxis.line") }
-                NavigationLink { AZHealthView() } label: { Label("Salute e Apple Watch", systemImage: "applewatch") }
+                NavigationLink {
+                    AZHealthView { weekday, slot in
+                        title = "Tennis"
+                        days = [weekday]
+                        time = Calendar.current.date(bySettingHour: slot, minute: 0, second: 0, of: Date()) ?? Date()
+                        notify = false
+                    }
+                } label: { Label("Salute e Apple Watch", systemImage: "applewatch") }
                 Text("Solo osservazioni. Nessun comando al microinfusore o modifica della terapia. I promemoria non sono allarmi glicemici.").font(.footnote)
             }.listRowBackground(Color.chart)
             Section("Settimana") {
@@ -356,6 +363,18 @@ private struct AZReview: View {
         } catch { if !Task.isCancelled { status = "Diario o letture non disponibili." } }
     }
 
+    private func responseSummary(_ item: AZRoutine) -> String {
+        var confirmed = 0
+        var total = 0
+        for offset in 0..<days {
+            guard let date = Calendar.current.date(byAdding: .day, value: -offset, to: Date()),
+                  let response = item.answers[item.key(date)] else { continue }
+            total += 1
+            if response == "Confermata" { confirmed += 1 }
+        }
+        return "\(item.name) · \(confirmed) conferme su \(total) risposte"
+    }
+
     var body: some View {
         List {
             Section {
@@ -379,12 +398,7 @@ private struct AZReview: View {
             }
             Section("Routine nel periodo") {
                 ForEach(routines) { item in
-                    let cal = Calendar.current
-                    let answers = (0..<days).compactMap { day -> String? in
-                        guard let date = cal.date(byAdding: .day, value: -day, to: Date()) else { return nil }
-                        return item.answers[item.key(date)]
-                    }
-                    Text(item.name + " · " + String(answers.filter { $0 == "Confermata" }.count) + " conferme su " + String(answers.count) + " risposte")
+                    Text(responseSummary(item))
                 }
             }
         }
@@ -394,6 +408,10 @@ private struct AZReview: View {
 }
 
 private struct AZHealthView: View {
+    let propose: (Int, Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var habits: [Int: Int] = [:]
+    private let dayLabels = ["", "domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"]
     @State private var health = HKHealthStore()
     @State private var metrics: [String] = []
     @State private var training: [String] = []
@@ -419,7 +437,7 @@ private struct AZHealthView: View {
         return try await withCheckedThrowingContinuation { continuation in
             let query = HKStatisticsQuery(quantityType: type, quantitySamplePredicate: predicate, options: .cumulativeSum) {
                 _, stats, error in
-                if let error, (error as NSError).code != HKError.Code.errorNoData.rawValue {
+                if let error, (error as NSError).code != HealthKit.HKError.Code.errorNoData.rawValue {
                     continuation.resume(throwing: error)
                 } else { continuation.resume(returning: stats?.sumQuantity()?.doubleValue(for: unit)) }
             }
@@ -428,7 +446,7 @@ private struct AZHealthView: View {
     }
 
     private func read() async {
-        busy = true; metrics = []; training = []; feedback = ""
+        busy = true; habits = [:]; metrics = []; training = []; feedback = ""
         defer { busy = false }
         guard HKHealthStore.isHealthDataAvailable() else { feedback = "Salute non disponibile."; return }
         let steps = HKQuantityType(.stepCount)
@@ -465,10 +483,14 @@ private struct AZHealthView: View {
             let workouts = try await samples(work, start, now).compactMap { $0 as? HKWorkout }
             let points = try await AZGlucosePoint.fetch(from: start.addingTimeInterval(-7200))
             var tennis: [Int] = []
+            var sessions: [Int: Set<Date>] = [:]
             for workout in workouts where workout.endDate <= now {
                 let sport: String
                 switch workout.workoutActivityType {
-                case .tennis: sport = "Tennis"
+                case .tennis:
+                    sport = "Tennis"
+                    let slot = 24 * cal.component(.weekday, from: workout.startDate) + cal.component(.hour, from: workout.startDate)
+                    sessions[slot, default: []].insert(cal.startOfDay(for: workout.startDate))
                 case .walking: sport = "Camminata"
                 case .running: sport = "Corsa"
                 case .cycling: sport = "Ciclismo"
@@ -484,6 +506,7 @@ private struct AZHealthView: View {
                 training.append(sport + " · " + workout.startDate.formatted(date: .abbreviated, time: .shortened) +
                     " · \(Int(workout.duration / 60)) min\n" + line + " mg/dL")
             }
+            habits = sessions.mapValues { $0.count }.filter { $0.value >= 3 }
             if tennis.count >= 3 {
                 let mean = Int((Double(tennis.reduce(0,+)) / Double(tennis.count)).rounded())
                 metrics.append("Tennis · variazione media tra inizio e fine su \(tennis.count) sessioni: \(mean) mg/dL")
@@ -499,12 +522,30 @@ private struct AZHealthView: View {
                 Picker("Allenamenti", selection: $days) {
                     ForEach([7,30,90], id: \.self) { Text("\($0) g").tag($0) }
                 }.pickerStyle(.segmented).disabled(busy)
-                    .onChange(of: days) { _, _ in metrics = []; training = []; feedback = "" }
+                    .onChange(of: days) { _, _ in habits = [:]; metrics = []; training = []; feedback = "" }
                 Button(busy ? "Lettura…" : "Leggi da Salute") { Task { await read() } }.disabled(busy)
                 Text(feedback).font(.footnote)
             }
             Section("Riepilogo") {
                 ForEach(metrics.indices, id: \.self) { i in Text(metrics[i]) }
+            }
+            if !habits.isEmpty {
+                Section("Routine riconosciute") {
+                    ForEach(habits.keys.sorted(), id: \.self) { slot in
+                        let label = dayLabels[slot / 24]
+                        let hour = slot % 24
+                        Button {
+                            propose(slot / 24, hour)
+                            dismiss()
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text("Tennis · " + label + String(format: " %02d:00–%02d:59", hour, hour))
+                                Text("Rilevato in \(habits[slot] ?? 0) giorni. Prepara routine da verificare.").font(.caption)
+                            }
+                        }
+                    }
+                    Text("Controlla l’orario e salva la bozza nella schermata precedente. Nessuna attivazione automatica.").font(.footnote)
+                }
             }
             Section("Allenamenti registrati") {
                 Text("Glicemia in Trio a inizio, fine e un’ora dopo (±10 minuti). Il trattino indica un dato mancante. Possibili dati simulati o duplicati. Nessuna indicazione di terapia.").font(.footnote)

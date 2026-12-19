@@ -2,6 +2,7 @@ import Foundation
 import PhotosUI
 import SwiftUI
 import Vision
+import UserNotifications
 
 // Standalone food journal. No writes to Trio treatments, HealthKit or Nightscout.
 struct FoodPortion: Codable, Identifiable {
@@ -45,6 +46,9 @@ struct SmartFoodView: View {
     @FocusState private var editing: Bool
 
     private let file = AZJournal.meals
+    @State private var recipeName = ""
+    @State private var recipeWeight = ""
+    @State private var checkAfter = 0
     @State private var mealTime = Date()
     @State private var barcode = ""
     @State private var detected = ""
@@ -149,7 +153,7 @@ struct SmartFoodView: View {
                 summary([product])
                 Button("Usa i valori per 100 g") { choose(product); weight = "" }
             }
-            Link("Open Food Facts · Licenza ODbL", destination: URL(string: "https://world.openfoodfacts.org/data")!)
+            SwiftUI.Link("Open Food Facts · Licenza ODbL", destination: URL(string: "https://world.openfoodfacts.org/data")!)
             Text("Solo il codice viene inviato su richiesta a Open Food Facts (ODbL). Controlla l’etichetta e usa solo prodotti con dati per 100 g, non per 100 ml. La foto è analizzata sul dispositivo e non misura peso o ingredienti.")
                 .font(.caption)
         }
@@ -312,6 +316,48 @@ struct SmartFoodView: View {
         }
     }
 
+    private func checkLater(_ record: FoodRecord, hours: Int) async {
+        let delay = record.date.addingTimeInterval(Double(hours) * 3600).timeIntervalSinceNow
+        guard delay > 1 else { message = "Pasto salvato. L’orario del promemoria è già passato."; return }
+        let center = UNUserNotificationCenter.current()
+        do {
+            let pending = await center.pendingNotificationRequests()
+            guard pending.count < 40, try await center.requestAuthorization(options: [.alert]) else {
+                throw CocoaError(.userCancelled)
+            }
+            let note = UNMutableNotificationContent()
+            note.title = "Trio AZ · Diario"
+            note.body = "Vuoi rivedere l’andamento dopo il pasto? Apri Copilot → Abitudini e glicemia."
+            note.interruptionLevel = .passive
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
+            let id = "az.meal." + record.id.uuidString
+            try await center.add(UNNotificationRequest(identifier: id, content: note, trigger: trigger))
+            if !records.contains(where: { $0.id == record.id }) {
+                center.removePendingNotificationRequests(withIdentifiers: [id])
+            }
+        } catch { message = "Pasto salvato senza promemoria. Verifica le autorizzazioni." }
+    }
+
+    private func makeRecipe() {
+        let title = recipeName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, let total = number(recipeWeight), total > 0 else {
+            message = "Inserisci nome e peso finale della ricetta."
+            return
+        }
+        let c = plate.reduce(0.0) { $0 + $1.factor * $1.carbs }
+        let f = plate.reduce(0.0) { $0 + $1.factor * $1.fat }
+        let p = plate.reduce(0.0) { $0 + $1.factor * $1.protein }
+        guard c+f+p <= total else { message = "Il peso finale è inferiore alla somma dei nutrienti."; return }
+        let food = FoodPortion(name: title, weight: total, quarters: 4, carbs: 100*c/total, fat: 100*f/total,
+                               protein: 100*p/total, source: "Ricetta personale · " + plate.map { $0.name }.joined(separator: ", "))
+        choose(food)
+        plate = []
+        weight = ""
+        recipeWeight = ""
+        recipeName = ""
+        message = "Ricetta pronta nei campi sopra. Inserisci il peso della porzione consumata e aggiungila al piatto."
+    }
+
     private var journal: some View {
         Group {
             if !plate.isEmpty {
@@ -321,6 +367,16 @@ struct SmartFoodView: View {
                         Text(item.name + " · " + formatted(item.grams) + " g")
                     }.onDelete { plate.remove(atOffsets: $0) }
                     summary(plate)
+                    DisclosureGroup("Calcola una ricetta dagli ingredienti") {
+                        Text("Usa il peso finale dopo la cottura. Questa azione sostituisce gli ingredienti in bozza con la scheda della ricetta.").font(.footnote)
+                        TextField("Nome ricetta", text: $recipeName).focused($editing)
+                        field("Peso finale (g)", $recipeWeight)
+                        Button("Converti in ricetta") { makeRecipe() }
+                    }
+                    Picker("Promemoria dopo il pasto", selection: $checkAfter) {
+                        Text("Nessuno").tag(0)
+                        ForEach(1...5, id: \.self) { Text("\($0) h").tag($0) }
+                    }
                     Button("Conferma nel diario locale") { confirm = true }.disabled(locked)
                 } header: { Text("Totale del piatto") }
             }
@@ -336,7 +392,8 @@ struct SmartFoodView: View {
                 }.onDelete { indices in
                     var copy = records
                     copy.remove(atOffsets: indices)
-                    _ = save(copy)
+                    let ids = indices.map { "az.meal." + records[$0].id.uuidString }
+                    if save(copy) { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids) }
                 }
             } header: { Text("Pasti confermati") } footer: {
                 Text("Scorri a sinistra per eliminare. I pasti confermati alimentano i suggerimenti per frequenza. Le foto non vengono salvate dall’app. Le bozze si perdono uscendo.")
@@ -374,7 +431,14 @@ struct SmartFoodView: View {
         } message: { Text(message) }
         .confirmationDialog("Hai verificato i valori del piatto?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Salva solo nel diario") {
-                if save([FoodRecord(date: mealTime, items: plate)] + records) { plate = []; mealTime = Date() }
+                let entry = FoodRecord(date: mealTime, items: plate)
+                if save([entry] + records) {
+                    let delay = checkAfter
+                    if delay > 0 { Task { await checkLater(entry, hours: delay) } }
+                    plate = []
+                    mealTime = Date()
+                    checkAfter = 0
+                }
             }
             Button("Annulla", role: .cancel) {}
         }
