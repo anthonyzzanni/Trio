@@ -190,7 +190,7 @@ struct LoopStatusView: View {
             // black on the grey badge is unreadable in dark mode
             colorScheme == .dark ? .white : .black
         } else {
-            colorScheme == .dark ? Color(red: 25.0 / 255.0, green: 39.0 / 255.0, blue: 53.0 / 255.0, opacity: 1.0) : .white
+            colorScheme == .dark ? Color.black : .white
         }
     }
 
