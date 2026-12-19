@@ -469,8 +469,8 @@
         },
         "it" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Trio uses alarms so urgent glucose and pump alerts can reach you even when your phone is silenced or a Focus is on."
+            "state" : "translated",
+            "value" : "Trio usa gli allarmi per avvisarti di problemi urgenti con la glicemia o il microinfusore anche in modalità Silenzioso o con una modalità di concentrazione attiva."
           }
         },
         "ko" : {
@@ -1708,7 +1708,7 @@
         },
         "it" : {
           "stringUnit" : {
-            "state" : "new",
+            "state" : "translated",
             "value" : ""
           }
         },
