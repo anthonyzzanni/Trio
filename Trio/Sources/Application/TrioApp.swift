@@ -378,6 +378,7 @@ extension Notification.Name {
             // Global upper bound on Dynamic Type: keep accessibility scaling but stop before the
             // extreme sizes that shatter dense layouts. Fragile screens cap tighter (see Home, Statistics).
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .task { await AZWorkoutMonitor.shared.resumeIfEnabled() }
             .onReceive(Foundation.NotificationCenter.default.publisher(for: .onboardingCompleted)) { _ in
                 Task { @MainActor in
                     self.showOnboardingCompletedSplash = true
@@ -409,6 +410,7 @@ extension Notification.Name {
             }
 
             if newScenePhase == .active {
+                Task { await AZWorkoutMonitor.shared.resumeIfEnabled() }
                 if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
                    let rootVC = windowScene.windows.first(where: { $0.isKeyWindow })?.rootViewController
                 {
