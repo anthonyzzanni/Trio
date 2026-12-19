@@ -3,6 +3,7 @@ import EventKit
 import Foundation
 import HealthKit
 import SwiftUI
+import Swinject
 import UserNotifications
 
 struct AZRoutine: Identifiable, Codable {
@@ -13,6 +14,17 @@ struct AZRoutine: Identifiable, Codable {
     var minute: Int
     var lead: Int
     var reminders: Bool
+    var activity: String?
+    var plannedMinutes: Int?
+    var effort: String?
+    var profileURI: String?
+    var finished: [String: Date]?
+
+    var kind: AZSport {
+        if let activity { return AZSport(rawValue: activity) ?? .other }
+        return AZSport.allCases.first { name.localizedCaseInsensitiveContains($0.rawValue) } ?? .other
+    }
+
     var answers: [String: String] = [:]
 
     func occurrence(_ day: Date) -> Date? {
@@ -31,7 +43,7 @@ struct AZRoutine: Identifiable, Codable {
     func next(after now: Date) -> Date? {
         for offset in 0...7 {
             if let day = Calendar.current.date(byAdding: .day, value: offset, to: now),
-               let start = occurrence(day), start > now, answers[key(day)] != "Saltata" { return start }
+               let start = occurrence(day), start > now, answers[key(day)] != "Saltata", finished?[key(day)] == nil { return start }
         }
         return nil
     }
@@ -65,6 +77,33 @@ enum AZJournal {
 }
 
 struct AZCopilot: View {
+    let resolver: Resolver
+    @ObservedObject private var monitor = AZWorkoutMonitor.shared
+    @State private var sport: AZSport = .other
+    @State private var planned = 90
+    @State private var effort = "Da definire"
+    @State private var preset = ""
+    @State private var changing: AZRoutine?
+    @State private var showProfiles = false
+    @FetchRequest(sortDescriptors: [NSSortDescriptor(key: "orderPosition", ascending: true)],
+                  predicate: NSPredicate.allOverridePresets) private var overrides: FetchedResults<OverrideStored>
+    @FetchRequest(sortDescriptors: [NSSortDescriptor(key: "orderPosition", ascending: true)],
+                  predicate: NSPredicate.allTempTargetPresets) private var targets: FetchedResults<TempTargetStored>
+
+    private var profiles: [AZProfileReference] {
+        let changes = overrides.map { item in
+            AZProfileReference(id: item.objectID.uriRepresentation().absoluteString,
+                               name: "Override · " + (item.name ?? "Senza nome"),
+                               target: item.target, percentage: item.percentage, duration: item.indefinite ? nil : item.duration)
+        }
+        let goals = targets.map { item in
+            AZProfileReference(id: item.objectID.uriRepresentation().absoluteString,
+                               name: "Obiettivo · " + (item.name ?? "Senza nome"),
+                               target: item.target, percentage: nil, duration: item.duration)
+        }
+        return changes + goals
+    }
+
     @Environment(AppState.self) private var appState
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase
@@ -136,7 +175,8 @@ struct AZCopilot: View {
         let calendar = Calendar.current
         let item = AZRoutine(name: title.trimmingCharacters(in: .whitespacesAndNewlines), days: week.filter(days.contains),
                              hour: calendar.component(.hour, from: time), minute: calendar.component(.minute, from: time),
-                             lead: lead, reminders: notify)
+                             lead: lead, reminders: notify, activity: sport.rawValue,
+                             plannedMinutes: planned, effort: effort, profileURI: preset.isEmpty ? nil : preset)
         guard !item.days.isEmpty, !item.name.isEmpty else { return }
         if item.reminders {
             do {
@@ -154,7 +194,7 @@ struct AZCopilot: View {
             }
         }
         if store(routines + [item]) {
-            title = ""; days = []; notify = false
+            title = ""; days = []; notify = false; sport = .other; preset = ""; effort = "Da definire"; planned = 90
         } else {
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: week.map { item.prefix + String($0) })
         }
@@ -174,6 +214,15 @@ struct AZCopilot: View {
             Text(item.name).font(.headline)
             Text(item.days.map { labels[$0] }.joined(separator: " · ") + String(format: "   %02d:%02d", item.hour, item.minute))
             if item.reminders { Text("Promemoria con \(item.lead) min di anticipo").font(.caption) }
+            Text(item.kind.rawValue + " · " + String(item.plannedMinutes ?? 90) + " min · " + (item.effort ?? "Da definire"))
+                .font(.subheadline)
+            if let uri = item.profileURI {
+                if let profile = profiles.first(where: { $0.id == uri }) {
+                    Text("Associato · " + profile.name).font(.subheadline.bold())
+                    Text(profile.info).font(.caption)
+                } else { Text("Preset non disponibile. Rivedi l’associazione.").foregroundStyle(.orange) }
+            }
+            Button("Sport e preset") { changing = item }.buttonStyle(.borderless)
             if let start = item.occurrence(day) {
                 Text("Oggi · " + (item.answers[item.key(day)] ?? "Da confermare")).foregroundStyle(.secondary)
                 HStack {
@@ -191,6 +240,17 @@ struct AZCopilot: View {
                     }
                 }.buttonStyle(.borderless)
             }
+            if item.kind.workout != nil {
+                AZSessionStatus(item: item, now: day, workouts: monitor.workouts) { date, end in
+                    guard let index = routines.firstIndex(where: { $0.id == item.id }) else { return }
+                    var values = routines
+                    var history = values[index].finished ?? [:]
+                    history[item.key(date)] = end
+                    values[index].finished = history
+                    _ = store(values)
+                }
+                Button("Verifica profili attivi in Trio") { showProfiles = true }.buttonStyle(.borderless)
+            }
             if let next = item.next(after: day) {
                 Text("Prossima · " + next.formatted(date: .abbreviated, time: .shortened)).font(.caption)
             }
@@ -207,7 +267,7 @@ struct AZCopilot: View {
     private var scheduleEditor: some View {
         Section("Nuova routine") {
             TextField("Tennis, lavoro, cena…", text: $title)
-            Button("Prova martedì e giovedì · Tennis") { title = "Tennis"; days = [3,5] }
+            Button("Prova martedì e giovedì · Tennis") { title = "Tennis"; days = [3,5]; sport = .tennis; preset = "" }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4)) {
                 ForEach(week, id: \.self) { d in
                     Button {
@@ -220,6 +280,7 @@ struct AZCopilot: View {
                 }
             }
             DatePicker("Orario", selection: $time, displayedComponents: .hourAndMinute)
+            AZSportFields(kind: $sport, minutes: $planned, effort: $effort, profile: $preset, profiles: profiles)
             Toggle("Promemoria settimanali", isOn: $notify)
             if notify { Stepper("Anticipo di \(lead) min", value: $lead, in: 0...120, step: 5) }
             Button("Salva routine") { Task { await add() } }
@@ -245,13 +306,21 @@ struct AZCopilot: View {
                 NavigationLink { AZReview(routines: routines) } label: { Label("Abitudini e glicemia", systemImage: "chart.xyaxis.line") }
                 NavigationLink {
                     AZHealthView { weekday, slot in
-                        title = "Tennis"
+                        title = "Tennis"; sport = .tennis; preset = ""
                         days = [weekday]
                         time = Calendar.current.date(bySettingHour: slot, minute: 0, second: 0, of: Date()) ?? Date()
                         notify = false
                     }
                 } label: { Label("Salute e Apple Watch", systemImage: "applewatch") }
                 Text("Solo osservazioni. Nessun comando al microinfusore o modifica della terapia. I promemoria non sono allarmi glicemici.").font(.footnote)
+            }.listRowBackground(Color.chart)
+            Section("Fine attività") {
+                Toggle("Rileva da Salute", isOn: Binding(get: { monitor.enabled }, set: { value in
+                    Task { await monitor.setEnabled(value) }
+                })).disabled(monitor.changing)
+                Text(monitor.status).font(.footnote)
+                Text("Copilot chiude solo la sessione sportiva. Per controllare o terminare un override o un obiettivo temporaneo apri le regolazioni di Trio. La durata del preset è indipendente da quella dell’allenamento.").font(.footnote)
+                Button("Apri regolazioni di Trio") { showProfiles = true }
             }.listRowBackground(Color.chart)
             Section("Settimana") {
                 if routines.isEmpty { Text("Scegli una routine e i giorni in cui si ripete.") }
@@ -276,6 +345,17 @@ struct AZCopilot: View {
         .scrollContentBackground(.hidden)
         .background(appState.trioBackgroundColor(for: scheme))
         .onAppear { load() }
+        .sheet(isPresented: $showProfiles) {
+            NavigationStack { Adjustments.RootView(resolver: resolver) }
+        }
+        .sheet(item: $changing) { item in
+            AZRoutineEdit(item: item, profiles: profiles) { updated in
+                guard let i = routines.firstIndex(where: { $0.id == updated.id }) else { return }
+                var copy = routines
+                copy[i] = updated
+                if store(copy) { changing = nil }
+            }
+        }
         .onChange(of: phase) { _, value in if value != .active { calendarEvents = [] } }
         .alert("Copilot", isPresented: Binding(get: { !errorText.isEmpty }, set: { if !$0 { errorText = "" } })) {
             Button("OK") { errorText = "" }
@@ -552,5 +632,269 @@ private struct AZHealthView: View {
                 ForEach(training.indices, id: \.self) { i in Text(training[i]) }
             }
         }.navigationTitle("Salute e Watch")
+    }
+}
+
+enum AZSport: String, CaseIterable {
+    case tennis = "Tennis", run = "Corsa", gym = "Palestra", bike = "Ciclismo", walk = "Camminata"
+    case swim = "Nuoto", work = "Lavoro", rest = "Riposo", food = "Pasti", other = "Altro"
+
+    var workout: HKWorkoutActivityType? {
+        switch self {
+        case .tennis: return .tennis
+        case .run: return .running
+        case .gym: return .traditionalStrengthTraining
+        case .bike: return .cycling
+        case .walk: return .walking
+        case .swim: return .swimming
+        default: return nil
+        }
+    }
+
+    func matches(_ type: HKWorkoutActivityType) -> Bool {
+        workout == type || (self == .gym && type == .functionalStrengthTraining)
+    }
+}
+
+private struct AZProfileReference: Identifiable {
+    let id: String
+    let name: String
+    let target: NSDecimalNumber?
+    let percentage: Double?
+    let duration: NSDecimalNumber?
+
+    var info: String {
+        var parts = [String]()
+        if let target, target.doubleValue > 0 { parts.append("Obiettivo " + target.stringValue + " mg/dL") }
+        if let percentage, percentage.isFinite { parts.append("Override " + percentage.formatted() + "%") }
+        if let duration { parts.append(duration.stringValue + " min") }
+        else { parts.append("Verifica durata in Trio") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+private struct AZSportFields: View {
+    @Binding var kind: AZSport
+    @Binding var minutes: Int
+    @Binding var effort: String
+    @Binding var profile: String
+    let profiles: [AZProfileReference]
+
+    var body: some View {
+        Picker("Attività", selection: $kind) {
+            ForEach(AZSport.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        Stepper("Durata prevista · \(minutes) min", value: $minutes, in: 5...480, step: 5)
+        if kind.workout != nil {
+            Picker("Intensità prevista", selection: $effort) {
+                ForEach(["Da definire", "Leggera", "Moderata", "Intensa"], id: \.self) { Text($0).tag($0) }
+            }
+        }
+        Picker("Preset di riferimento", selection: $profile) {
+            Text("Nessuno").tag("")
+            ForEach(profiles) { option in Text(option.name).tag(option.id) }
+            if !profile.isEmpty, !profiles.contains(where: { $0.id == profile }) {
+                Text("Preset non disponibile").tag(profile)
+            }
+        }
+        if let selected = profiles.first(where: { $0.id == profile }) {
+            Text(selected.info).font(.footnote)
+        }
+        Text("Il collegamento è un promemoria. Non avvia il preset. Verifica tutti i parametri nelle regolazioni di Trio.").font(.caption)
+    }
+}
+
+private struct AZRoutineEdit: View {
+    let item: AZRoutine
+    let profiles: [AZProfileReference]
+    let save: (AZRoutine) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var sport: AZSport
+    @State private var minutes: Int
+    @State private var effort: String
+    @State private var preset: String
+
+    init(item: AZRoutine, profiles: [AZProfileReference], save: @escaping (AZRoutine) -> Void) {
+        self.item = item
+        self.profiles = profiles
+        self.save = save
+        _sport = State(initialValue: item.kind)
+        _minutes = State(initialValue: item.plannedMinutes ?? 90)
+        _effort = State(initialValue: item.effort ?? "Da definire")
+        _preset = State(initialValue: item.profileURI ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                AZSportFields(kind: $sport, minutes: $minutes, effort: $effort, profile: $preset, profiles: profiles)
+                Button("Salva associazione") {
+                    var copy = item
+                    copy.activity = sport.rawValue
+                    copy.plannedMinutes = minutes
+                    copy.effort = effort
+                    copy.profileURI = preset.isEmpty ? nil : preset
+                    save(copy)
+                }
+            }.navigationTitle(item.name)
+                .toolbar { Button("Annulla") { dismiss() } }
+        }
+    }
+}
+
+private struct AZSessionStatus: View {
+    let item: AZRoutine
+    let now: Date
+    let workouts: [HKWorkout]
+    let finish: (Date, Date?) -> Void
+
+    private var start: Date? {
+        for offset in [0, -1] {
+            guard let day = Calendar.current.date(byAdding: .day, value: offset, to: now),
+                  let date = item.occurrence(day), date <= now.addingTimeInterval(3600),
+                  date > now.addingTimeInterval(-18 * 3600), item.answers[item.key(date)] != "Saltata" else { continue }
+            return date
+        }
+        return nil
+    }
+
+    var body: some View {
+        if let start {
+            let manual = item.finished?[item.key(start)]
+            let match = AZWorkoutMonitor.match(item, start: start, workouts: workouts)
+            if let end = manual ?? match?.endDate {
+                Label("Sessione terminata · " + end.formatted(date: .omitted, time: .shortened), systemImage: "checkmark.circle")
+                    .foregroundStyle(.secondary)
+                Text(manual == nil ? "Rilevata da Salute. Controlla il profilo in Trio." : "Fine manuale. Controlla il profilo in Trio.")
+                    .font(.footnote)
+                if manual != nil {
+                    Button("Annulla fine manuale") { finish(start, nil) }.buttonStyle(.borderless)
+                }
+            } else {
+                let planned = start.addingTimeInterval(Double(item.plannedMinutes ?? 90) * 60)
+                Text("Fine prevista · " + planned.formatted(date: .omitted, time: .shortened) + " · Fine non rilevata")
+                    .font(.footnote)
+                Button("Ho finito · solo diario") { finish(start, now) }.buttonStyle(.borderless)
+            }
+        }
+    }
+}
+
+@MainActor
+final class AZWorkoutMonitor: ObservableObject {
+    static let shared = AZWorkoutMonitor()
+    private let health = HKHealthStore()
+    private let key = "az.workoutMonitor.v1"
+    private var observer: HKObserverQuery?
+    @Published private(set) var enabled = UserDefaults.standard.bool(forKey: "az.workoutMonitor.v1")
+    @Published private(set) var changing = false
+    @Published private(set) var workouts: [HKWorkout] = []
+    @Published private(set) var status = "Facoltativo. Legge gli allenamenti conclusi, senza cambiare l’erogazione."
+
+    static func match(_ routine: AZRoutine, start: Date, workouts: [HKWorkout]) -> HKWorkout? {
+        let eligible = workouts.filter {
+            routine.kind.matches($0.workoutActivityType) &&
+                abs($0.startDate.timeIntervalSince(start)) <= 3600 &&
+                $0.endDate > $0.startDate && $0.endDate <= Date() &&
+                ($0.metadata?[HKMetadataKeyWasUserEntered] as? Bool) != true
+        }
+        return eligible.count == 1 ? eligible.first : nil
+    }
+
+    func setEnabled(_ value: Bool) async {
+        guard !changing, HKHealthStore.isHealthDataAvailable() else { return }
+        changing = true
+        defer { changing = false }
+        let type = HKObjectType.workoutType()
+        if value {
+            do {
+                try await health.requestAuthorization(toShare: [], read: [type])
+                UserDefaults.standard.set(Date(), forKey: key + ".since")
+                enabled = true
+                UserDefaults.standard.set(true, forKey: key)
+                await resumeIfEnabled()
+            } catch { status = "Salute non disponibile. Controlla i permessi." }
+        } else {
+            enabled = false
+            UserDefaults.standard.set(false, forKey: key)
+            if let observer { health.stop(observer) }
+            observer = nil
+            workouts = []
+            try? await health.disableBackgroundDelivery(for: type)
+            status = "Rilevamento disattivato."
+        }
+    }
+
+    func resumeIfEnabled() async {
+        guard enabled, HKHealthStore.isHealthDataAvailable() else { return }
+        let type = HKObjectType.workoutType()
+        if observer == nil {
+            let query = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, completion, error in
+                Task { @MainActor in
+                    defer { completion() }
+                    guard let self, self.enabled, error == nil else { return }
+                    await self.refresh()
+                }
+            }
+            observer = query
+            health.execute(query)
+            do {
+                try await health.enableBackgroundDelivery(for: type, frequency: .immediate)
+            } catch {
+                await refresh()
+                status = "Aggiornamento disponibile alla riapertura di Trio. Verifica le autorizzazioni."
+                return
+            }
+        }
+        await refresh()
+    }
+
+    private func recent() async throws -> [HKWorkout] {
+        let now = Date()
+        let predicate = HKQuery.predicateForSamples(withStart: now.addingTimeInterval(-86400), end: now)
+        return try await withCheckedThrowingContinuation { continuation in
+            let query = HKSampleQuery(sampleType: HKObjectType.workoutType(), predicate: predicate,
+                                      limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, results, error in
+                if let error { continuation.resume(throwing: error) }
+                else { continuation.resume(returning: results as? [HKWorkout] ?? []) }
+            }
+            health.execute(query)
+        }
+    }
+
+    private func refresh() async {
+        do {
+            let events = try await recent()
+            guard enabled else { return }
+            workouts = events
+            status = "Abbina per sport e inizio entro ±1 ora. Salute può aggiornarsi in ritardo. Se mancano dati, verifica i permessi o registra la fine manualmente."
+            let routines = try AZJournal.read(AZRoutine.self, at: AZJournal.schedule)
+            let now = Date()
+            let since = UserDefaults.standard.object(forKey: key + ".since") as? Date ?? now
+            var latest: Date?
+            for item in routines where item.kind.workout != nil {
+                for offset in [0,-1] {
+                    guard let day = Calendar.current.date(byAdding: .day, value: offset, to: now),
+                          let start = item.occurrence(day), item.answers[item.key(start)] != "Saltata",
+                          item.finished?[item.key(start)] == nil,
+                          let event = Self.match(item, start: start, workouts: events),
+                          event.endDate > since, now.timeIntervalSince(event.endDate) < 7200 else { continue }
+                    latest = max(latest ?? event.endDate, event.endDate)
+                }
+            }
+            guard let latest else { return }
+            let center = UNUserNotificationCenter.current()
+            let permissions = await center.notificationSettings()
+            guard enabled, permissions.authorizationStatus == .authorized,
+                  latest > (UserDefaults.standard.object(forKey: key + ".since") as? Date ?? now) else { return }
+            UserDefaults.standard.set(latest, forKey: key + ".since")
+            let note = UNMutableNotificationContent()
+            note.title = "Trio AZ · Fine attività"
+            note.body = "Allenamento registrato in Salute. Controlla le regolazioni in Trio. Copilot non ha cambiato la terapia."
+            note.interruptionLevel = .passive
+            try await center.add(UNNotificationRequest(identifier: "az.workout.done", content: note, trigger: nil))
+        } catch {
+            if enabled { status = "Verifica la fine in Salute o registrala manualmente. Aggiornamento non disponibile." }
+        }
     }
 }

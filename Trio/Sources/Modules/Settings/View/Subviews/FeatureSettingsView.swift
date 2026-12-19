@@ -22,7 +22,7 @@ struct FeatureSettingsView: BaseView {
                 header: Text("Trio Features"),
                 content: {
                     NavigationLink {
-                        AZCopilot()
+                        AZCopilot(resolver: resolver)
                     } label: {
                         Label("Copilot", systemImage: "calendar.badge.clock")
                     }
