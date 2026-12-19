@@ -43,7 +43,14 @@ struct LiveActivity: Widget {
                     )
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    LiveActivityExpandedBottomView(context: context)
+                    VStack(spacing: 1) {
+                        LiveActivityExpandedBottomView(context: context)
+                        if let time = context.state.routineTime, time > Date() {
+                            Label(time.formatted(date: .omitted, time: .shortened), systemImage: "calendar")
+                                .font(.caption2)
+                                .privacySensitive()
+                        }
+                    }
                 }
                 DynamicIslandExpandedRegion(.center) {
                     LiveActivityExpandedCenterView(context: context)

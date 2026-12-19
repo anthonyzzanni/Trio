@@ -22,6 +22,11 @@ struct FeatureSettingsView: BaseView {
                 header: Text("Trio Features"),
                 content: {
                     NavigationLink {
+                        AZCopilot()
+                    } label: {
+                        Label("Copilot", systemImage: "calendar.badge.clock")
+                    }
+                    NavigationLink {
                         SmartFoodView()
                     } label: {
                         Label("Pasto intelligente", systemImage: "fork.knife.circle")

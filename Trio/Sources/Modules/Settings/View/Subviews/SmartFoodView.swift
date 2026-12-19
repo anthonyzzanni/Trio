@@ -4,7 +4,7 @@ import SwiftUI
 import Vision
 
 // Standalone food journal. No writes to Trio treatments, HealthKit or Nightscout.
-private struct FoodPortion: Codable, Identifiable {
+struct FoodPortion: Codable, Identifiable {
     var id = UUID()
     var name: String
     var weight: Double
@@ -17,7 +17,7 @@ private struct FoodPortion: Codable, Identifiable {
     var factor: Double { grams / 100 }
 }
 
-private struct FoodRecord: Codable, Identifiable {
+struct FoodRecord: Codable, Identifiable {
     var id = UUID()
     var date = Date()
     var items: [FoodPortion]
@@ -44,12 +44,116 @@ struct SmartFoodView: View {
     @State private var loaded = false
     @FocusState private var editing: Bool
 
-    private let file = URL.applicationSupportDirectory.appendingPathComponent("AZFoodJournal-v1.json")
-    private let examples = [
-        FoodPortion(name: "Pizza margherita", weight: 350, quarters: 4, carbs: 30, fat: 8, protein: 9, source: "Esempio indicativo"),
-        FoodPortion(name: "Pasta secca", weight: 80, quarters: 4, carbs: 72, fat: 1.5, protein: 13, source: "Esempio indicativo"),
-        FoodPortion(name: "Riso cotto", weight: 150, quarters: 4, carbs: 28, fat: 0.3, protein: 2.7, source: "Esempio indicativo")
+    private let file = AZJournal.meals
+    @State private var mealTime = Date()
+    @State private var barcode = ""
+    @State private var detected = ""
+    @State private var product: FoodPortion?
+    @State private var busy = false
+    private static let table: [(String, Double, Double, Double, Int)] = [
+        ("Pizza surgelata al formaggio cotta", 26.82, 12.28, 10.36, 170317),
+        ("Pasta secca", 71.47, 1.51, 13.04, 168927),
+        ("Riso bianco a grano lungo cotto", 27.77, 0.28, 2.69, 168935),
+        ("Pane italiano", 46.01, 2.73, 9.49, 174913),
+        ("Pane integrale", 36.71, 3.5, 12.45, 172688),
+        ("Mozzarella a basso sodio", 3.1, 17.1, 27.5, 167735),
+        ("Parmigiano a basso sodio", 3.7, 29.99, 41.6, 167705),
+        ("Latte intero 3,25%", 4.8, 3.25, 3.15, 171265),
+        ("Yogurt greco bianco magro", 3.6, 0.39, 10.19, 170894),
+        ("Uovo sodo", 1.12, 10.61, 12.58, 173424),
+        ("Petto di pollo arrosto senza pelle", 0.0, 3.57, 31.02, 171477),
+        ("Salmone atlantico allevato cotto", 0.0, 12.35, 22.1, 175168),
+        ("Tonno al naturale sgocciolato", 0.0, 0.82, 25.51, 171986),
+        ("Patate bollite senza buccia", 18.13, 0.1, 1.87, 170114),
+        ("Mela con buccia", 11.41, 0.17, 0.26, 171688),
+        ("Banana", 20.24, 0.33, 1.09, 173944),
+        ("Arancia", 9.35, 0.12, 0.94, 169097),
+        ("Uva", 17.2, 0.16, 0.72, 174683),
+        ("Pera Bartlett", 11.91, 0.16, 0.39, 167776),
+        ("Fragole", 5.68, 0.3, 0.67, 167762),
+        ("Pomodoro crudo", 2.69, 0.2, 0.88, 170457),
+        ("Carote crude", 6.78, 0.24, 0.93, 170393),
+        ("Broccoli bolliti", 3.88, 0.41, 2.38, 168510),
+        ("Lenticchie cotte", 12.23, 0.38, 9.02, 172421),
+        ("Ceci cotti", 19.82, 2.59, 8.86, 173757),
+        ("Mandorle tostate al miele", 14.2, 49.9, 18.17, 168592),
+        ("Olio di oliva", 0.0, 100.0, 0.0, 171413),
+        ("Zucchero", 99.98, 0.0, 0.0, 169655),
+        ("Miele", 82.2, 0.0, 0.3, 169640),
+        ("Cioccolato fondente 45–59%", 54.17, 31.28, 4.88, 170271),
+        ("Avena", 55.67, 6.9, 16.89, 169705),
+        ("Burro salato", 0.06, 81.11, 0.85, 173410),
+        ("Avocado", 1.83, 14.66, 2.0, 171705),
+        ("Gelato alla vaniglia light", 29.16, 4.83, 4.78, 167572),
+        ("Kiwi verde", 11.66, 0.52, 1.14, 168153),
+        ("Prosciutto cotto magro", 1.5, 5.53, 20.93, 167871)
     ]
+    private static let examples = table.map { row in
+        FoodPortion(name: row.0, weight: 100, quarters: 4, carbs: row.1, fat: row.2, protein: row.3,
+                    source: "USDA SR Legacy · FDC " + String(row.4))
+    } + [FoodPortion(name: "Pizza margherita", weight: 350, quarters: 4, carbs: 30, fat: 8, protein: 9, source: "Esempio indicativo · ricetta variabile")]
+
+    private var matches: [FoodPortion] {
+        let terms = search.lowercased().split(separator: " ").filter { $0.count >= 3 }
+        return Self.examples.filter { food in
+            search.isEmpty || food.name.localizedCaseInsensitiveContains(search) ||
+                terms.contains { food.name.localizedCaseInsensitiveContains(String($0)) }
+        }
+    }
+
+    private func lookup() async {
+        let code = barcode
+        guard [8,12,13,14].contains(code.count), code.allSatisfy({ $0.isASCII && $0.isNumber }),
+              let url = URL(string: "https://world.openfoodfacts.org/api/v2/product/" + code + ".json?fields=product_name,nutriments") else {
+            message = "Verifica il codice a barre."
+            return
+        }
+        busy = true
+        defer { busy = false }
+        do {
+            var request = URLRequest(url: url)
+            request.setValue("TrioAZFood/1.0 (github.com/anthonyzzanni/Trio)", forHTTPHeaderField: "User-Agent")
+            let session = URLSession(configuration: .ephemeral)
+            defer { session.finishTasksAndInvalidate() }
+            let (bytes, _) = try await session.data(for: request)
+            let json = try JSONSerialization.jsonObject(with: bytes) as? [String: Any]
+            guard let item = json?["product"] as? [String: Any], let title = item["product_name"] as? String,
+                  let values = item["nutriments"] as? [String: Any],
+                  let c = values["carbohydrates_100g"] as? Double, let f = values["fat_100g"] as? Double,
+                  let p = values["proteins_100g"] as? Double, min(c,f,p) >= 0, c+f+p <= 100 else {
+                message = "Prodotto assente o valori incompleti. Usa l’etichetta."
+                return
+            }
+            if code == barcode {
+                product = FoodPortion(name: title, weight: 100, quarters: 4, carbs: c, fat: f, protein: p,
+                                      source: "Open Food Facts · " + code)
+            }
+        } catch { message = "Ricerca non riuscita. Controlla la rete." }
+    }
+
+    private var scan: some View {
+        Section("Foto del piatto o della confezione") {
+            PhotosPicker(selection: $photo, matching: .images) {
+                Label("Analizza una foto", systemImage: "viewfinder")
+            }
+            if !detected.isEmpty {
+                Text("Ipotesi da verificare · " + detected).font(.footnote)
+                Button("Cerca nel catalogo") { search = detected }
+            }
+            TextField("Codice a barre", text: $barcode).keyboardType(.numberPad).focused($editing)
+                .onChange(of: barcode) { _, _ in product = nil }
+            Button("Cerca codice su Open Food Facts") { Task { await lookup() } }
+                .disabled(busy || barcode.isEmpty)
+            if let product {
+                Text(product.name)
+                summary([product])
+                Button("Usa i valori per 100 g") { choose(product); weight = "" }
+            }
+            Link("Open Food Facts · Licenza ODbL", destination: URL(string: "https://world.openfoodfacts.org/data")!)
+            Text("Solo il codice viene inviato su richiesta a Open Food Facts (ODbL). Controlla l’etichetta e usa solo prodotti con dati per 100 g, non per 100 ml. La foto è analizzata sul dispositivo e non misura peso o ingredienti.")
+                .font(.caption)
+        }
+    }
 
     private var query: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -83,6 +187,9 @@ struct SmartFoodView: View {
         source = food.source
         photo = nil
         labelText = ""
+        detected = ""
+        barcode = ""
+        product = nil
     }
 
     private func reset() {
@@ -96,6 +203,9 @@ struct SmartFoodView: View {
         source = "Valori personali"
         photo = nil
         labelText = ""
+        detected = ""
+        barcode = ""
+        product = nil
     }
 
     private var frequent: [FoodPortion] {
@@ -143,11 +253,14 @@ struct SmartFoodView: View {
                         Label(food.name + " · " + formatted(food.grams) + " g", systemImage: "clock.arrow.circlepath")
                     }
                 }
-                ForEach(examples.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { food in
-                    Button("Esempio · " + food.name) { choose(food) }
+                ForEach(Array(matches.prefix(search.isEmpty ? 3 : 12))) { food in
+                    Button(food.name) { choose(food); weight = "" }
                 }
+                Text("Cerca anche con la dettatura della tastiera. Stime USDA SR Legacy per 100 g, carboidrati totali meno fibra. La margherita è un esempio. Controlla sempre la tua ricetta.")
+                    .font(.caption)
                 Button("Azzera campi") { search = ""; reset() }
             } header: { Text("Cerca o inserisci un alimento") }
+            scan
             Section {
                 TextField("Nome del piatto o prodotto", text: $name).focused($editing)
                 PhotosPicker(selection: $photo, matching: .images) {
@@ -175,6 +288,7 @@ struct SmartFoodView: View {
                     Text("Porzione di " + formatted(food.grams) + " g").font(.headline)
                     summary([food])
                     Button("Aggiungi al piatto") {
+                        if plate.isEmpty { mealTime = Date() }
                         plate.append(food)
                         reset()
                     }
@@ -189,8 +303,7 @@ struct SmartFoodView: View {
     private func save(_ updated: [FoodRecord]) -> Bool {
         guard !locked else { return false }
         do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(updated).write(to: file, options: [.atomic, .completeFileProtection])
+            try AZJournal.write(updated, to: file)
             records = updated
             return true
         } catch {
@@ -203,6 +316,7 @@ struct SmartFoodView: View {
         Group {
             if !plate.isEmpty {
                 Section {
+                    DatePicker("Ora del pasto", selection: $mealTime, in: ...Date())
                     ForEach(plate) { item in
                         Text(item.name + " · " + formatted(item.grams) + " g")
                     }.onDelete { plate.remove(atOffsets: $0) }
@@ -217,7 +331,7 @@ struct SmartFoodView: View {
                             Text(item.name + " · " + formatted(item.grams) + " g · " + item.source)
                         }
                         summary(record.items)
-                        Button("Riutilizza il pasto") { plate = record.items }.disabled(!plate.isEmpty)
+                        Button("Riutilizza il pasto") { plate = record.items; mealTime = Date() }.disabled(!plate.isEmpty)
                     }
                 }.onDelete { indices in
                     var copy = records
@@ -248,9 +362,7 @@ struct SmartFoodView: View {
         .onAppear {
             guard !loaded else { return }
             do {
-                if FileManager.default.fileExists(atPath: file.path) {
-                    records = try JSONDecoder().decode([FoodRecord].self, from: Data(contentsOf: file))
-                }
+                records = try AZJournal.read(FoodRecord.self, at: file)
                 locked = false
                 loaded = true
             } catch {
@@ -262,25 +374,39 @@ struct SmartFoodView: View {
         } message: { Text(message) }
         .confirmationDialog("Hai verificato i valori del piatto?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Salva solo nel diario") {
-                if save([FoodRecord(items: plate)] + records) { plate = [] }
+                if save([FoodRecord(date: mealTime, items: plate)] + records) { plate = []; mealTime = Date() }
             }
             Button("Annulla", role: .cancel) {}
         }
         .task(id: photo) {
             guard let selection = photo else { return }
+            detected = ""; barcode = ""; product = nil
             labelText = "Lettura in corso…"
             do {
                 let data = try await selection.loadTransferable(type: Data.self)
-                let result = try await Task.detached(priority: .userInitiated) { () throws -> String in
-                    guard let data else { return "" }
+                let result = try await Task.detached(priority: .userInitiated) { () throws -> (String, String, String) in
+                    guard let data else { return ("","","") }
                     let request = VNRecognizeTextRequest()
                     request.recognitionLanguages = ["it-IT", "en-US"]
                     request.recognitionLevel = .accurate
-                    try VNImageRequestHandler(data: data, options: [:]).perform([request])
-                    return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+                    let codes = VNDetectBarcodesRequest()
+                    let classify = VNClassifyImageRequest()
+                    try VNImageRequestHandler(data: data, options: [:]).perform([request, codes, classify])
+                    let labels = ["pizza":"Pizza", "banana":"Banana", "apple":"Mela", "bread":"Pane", "pasta":"Pasta",
+                                  "rice":"Riso", "strawberry":"Fragole", "avocado":"Avocado", "orange":"Arancia",
+                                  "grape":"Uva", "pear":"Pera", "tomato":"Pomodoro", "chocolate":"Cioccolato"]
+                    let guessed = (classify.results ?? []).filter { $0.confidence > 0.45 }.compactMap {
+                        labels[$0.identifier.lowercased()]
+                    }.first ?? ""
+                    let raw = codes.results?.first?.payloadStringValue ?? ""
+                    let code = raw.allSatisfy { $0.isNumber } && raw.count <= 14 ? raw : ""
+                    let words = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+                    return (words, guessed, code)
                 }.value
                 guard !Task.isCancelled else { return }
-                labelText = result.isEmpty ? "Testo non rilevato. Prova una foto più nitida." : result
+                detected = result.1
+                barcode = result.2
+                labelText = result.0.isEmpty ? "Nessun testo rilevato. Verifica il prodotto manualmente." : result.0
             } catch {
                 if !Task.isCancelled { labelText = "Foto non leggibile. Inserisci i valori a mano." }
             }
