@@ -97,9 +97,84 @@ struct SmartFoodView: View {
                     source: "USDA SR Legacy · FDC " + String(row.4))
     } + [FoodPortion(name: "Pizza margherita", weight: 350, quarters: 4, carbs: 30, fat: 8, protein: 9, source: "Esempio indicativo · ricetta variabile")]
 
+    @State private var descriptionText = ""
+    @State private var lines: [AZMealLine] = []
+    @State private var editingMeal: UUID?
+
+    private static let guideCatalog = examples + [
+        FoodPortion(name: "Pasta di lenticchie secca", weight: 100, quarters: 4, carbs: 50, fat: 2, protein: 25, source: "Esempio indicativo · controlla la confezione"),
+        FoodPortion(name: "Pasta di grano cotta", weight: 100, quarters: 4, carbs: 29, fat: 1, protein: 6, source: "Stima indicativa · varia con la cottura"),
+        FoodPortion(name: "Manzo magro cotto", weight: 100, quarters: 4, carbs: 0, fat: 8, protein: 28, source: "Esempio indicativo · verifica taglio e cottura"),
+        FoodPortion(name: "Fagiolini bolliti", weight: 100, quarters: 4, carbs: 4.7, fat: 0.3, protein: 1.9, source: "Stima indicativa · senza olio")
+    ]
+
+    private func estimate(_ line: AZMealLine) -> FoodPortion? {
+        guard var item = Self.guideCatalog.first(where: { $0.name == line.choice }),
+              let grams = number(line.grams), grams > 0, grams <= 10000 else { return nil }
+        item.id = line.id
+        item.weight = grams
+        return item
+    }
+
+    private func guidedRow(_ binding: Binding<AZMealLine>) -> some View {
+        let line = binding.wrappedValue
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(line.phrase).bold()
+            Picker("Alimento", selection: binding.choice) {
+                Text("Da identificare").tag("")
+                ForEach(Self.guideCatalog) { food in Text(food.name).tag(food.name) }
+            }
+            field("Grammi", binding.grams)
+            if let item = estimate(line) {
+                Text((line.assumed ? "Peso iniziale ipotizzato. " : "") + item.source)
+                    .font(.caption).foregroundStyle(.secondary)
+                DisclosureGroup("Valori per questa porzione") { summary([item]) }
+            } else {
+                Text("Scegli un alimento e indica i grammi. Se manca, inseriscilo a mano nella sezione successiva.")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private var guided: some View {
+        let foods = lines.compactMap { estimate($0) }
+        return Section {
+            TextField("Es. 80 g di pasta di lenticchie, una fetta di carne e fagiolini", text: $descriptionText, axis: .vertical)
+                .lineLimit(2...5).focused($editing)
+                .disabled(!lines.isEmpty)
+            if lines.isEmpty {
+                Button("Stima le porzioni") {
+                    editing = false
+                    lines = AZMealLine.parse(descriptionText, catalog: Self.guideCatalog)
+                    if lines.isEmpty { message = "Indica almeno un alimento." }
+                }.disabled(descriptionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } else {
+                Button("Correggi la descrizione") { lines = [] }
+                ForEach($lines) { line in guidedRow(line) }.onDelete { lines.remove(atOffsets: $0) }
+                if foods.count == lines.count {
+                    Text("Stima delle nuove porzioni").font(.headline)
+                    summary(foods)
+                    if !plate.isEmpty {
+                        Text("Totale con il piatto in bozza").font(.headline)
+                        summary(plate + foods)
+                    }
+                    Button("Aggiungi alla bozza") {
+                        if plate.isEmpty && editingMeal == nil { mealTime = Date() }
+                        plate += foods
+                        lines = []
+                        descriptionText = ""
+                        editing = false
+                    }
+                }
+            }
+        } header: { Text("Cosa mangi oggi?") } footer: {
+            Text("Scrivi o detta un alimento per volta separandoli con virgole. Controlla ingredienti, pesi a crudo o cotto e condimenti. Le porzioni proposte sono ipotesi. Solo diario locale, mai per calcolare boli.")
+        }
+    }
+
     private var matches: [FoodPortion] {
         let terms = search.lowercased().split(separator: " ").filter { $0.count >= 3 }
-        return Self.examples.filter { food in
+        return Self.guideCatalog.filter { food in
             search.isEmpty || food.name.localizedCaseInsensitiveContains(search) ||
                 terms.contains { food.name.localizedCaseInsensitiveContains(String($0)) }
         }
@@ -142,6 +217,10 @@ struct SmartFoodView: View {
             }
             if !detected.isEmpty {
                 Text("Ipotesi da verificare · " + detected).font(.footnote)
+                Button("Stima dalla foto nella guida in alto") {
+                    descriptionText = detected
+                    lines = AZMealLine.parse(detected, catalog: Self.guideCatalog)
+                }.disabled(!lines.isEmpty || !descriptionText.isEmpty)
                 Button("Cerca nel catalogo") { search = detected }
             }
             TextField("Codice a barre", text: $barcode).keyboardType(.numberPad).focused($editing)
@@ -362,10 +441,18 @@ struct SmartFoodView: View {
         Group {
             if !plate.isEmpty {
                 Section {
-                    DatePicker("Ora del pasto", selection: $mealTime, in: ...Date())
+                    if let id = editingMeal, let original = records.first(where: { $0.id == id }) {
+                        Text("Integrazione del " + original.date.formatted(date: .abbreviated, time: .shortened))
+                        Text("Totale aggiornato").bold()
+                        summary(original.items + plate)
+                        Button("Torna alla bozza separata") { editingMeal = nil; mealTime = Date() }
+                        Text("Solo aggiunte").bold()
+                    } else {
+                        DatePicker("Ora del pasto", selection: $mealTime, in: ...Date())
+                    }
                     ForEach(plate) { item in
                         Text(item.name + " · " + formatted(item.grams) + " g")
-                    }.onDelete { plate.remove(atOffsets: $0) }
+                    }.onDelete { plate.remove(atOffsets: $0); if plate.isEmpty { editingMeal = nil } }
                     summary(plate)
                     DisclosureGroup("Calcola una ricetta dagli ingredienti") {
                         Text("Usa il peso finale dopo la cottura. Questa azione sostituisce gli ingredienti in bozza con la scheda della ricetta.").font(.footnote)
@@ -373,11 +460,13 @@ struct SmartFoodView: View {
                         field("Peso finale (g)", $recipeWeight)
                         Button("Converti in ricetta") { makeRecipe() }
                     }
-                    Picker("Promemoria dopo il pasto", selection: $checkAfter) {
+                    if editingMeal == nil {
+                        Picker("Promemoria dopo il pasto", selection: $checkAfter) {
                         Text("Nessuno").tag(0)
                         ForEach(1...5, id: \.self) { Text("\($0) h").tag($0) }
                     }
-                    Button("Conferma nel diario locale") { confirm = true }.disabled(locked)
+                    }
+                    Button(editingMeal == nil ? "Conferma nel diario locale" : "Conferma aggiunte al pasto") { confirm = true }.disabled(locked)
                 } header: { Text("Totale del piatto") }
             }
             Section {
@@ -387,22 +476,29 @@ struct SmartFoodView: View {
                             Text(item.name + " · " + formatted(item.grams) + " g · " + item.source)
                         }
                         summary(record.items)
+                        if !plate.isEmpty {
+                            Button("Seleziona per integrare · conferma nel totale sopra") {
+                                editingMeal = record.id
+                            }.disabled(locked)
+                        }
                         Button("Riutilizza il pasto") { plate = record.items; mealTime = Date() }.disabled(!plate.isEmpty)
                     }
                 }.onDelete { indices in
                     var copy = records
                     copy.remove(atOffsets: indices)
+                    if indices.contains(where: { records[$0].id == editingMeal }) { editingMeal = nil }
                     let ids = indices.map { "az.meal." + records[$0].id.uuidString }
                     if save(copy) { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids) }
                 }
             } header: { Text("Pasti confermati") } footer: {
-                Text("Scorri a sinistra per eliminare. I pasti confermati alimentano i suggerimenti per frequenza. Le foto non vengono salvate dall’app. Le bozze si perdono uscendo.")
+                Text("Per integrare un pasto, prepara le nuove porzioni in bozza e apri il pasto qui. Scorri a sinistra per eliminare. I pasti confermati alimentano i suggerimenti per frequenza. Le foto non vengono salvate dall’app. Le bozze si perdono uscendo.")
             }
         }
     }
 
     var body: some View {
         Form {
+            guided.listRowBackground(Color.chart)
             editor.listRowBackground(Color.chart)
             journal.listRowBackground(Color.chart)
         }
@@ -431,6 +527,18 @@ struct SmartFoodView: View {
         } message: { Text(message) }
         .confirmationDialog("Hai verificato i valori del piatto?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Salva solo nel diario") {
+                if let id = editingMeal {
+                    guard let index = records.firstIndex(where: { $0.id == id }) else { return }
+                    var updated = records
+                    updated[index].items += plate
+                    if save(updated) {
+                        editingMeal = nil
+                        plate = []
+                        checkAfter = 0
+                        mealTime = Date()
+                    }
+                    return
+                }
                 let entry = FoodRecord(date: mealTime, items: plate)
                 if save([entry] + records) {
                     let delay = checkAfter
@@ -440,7 +548,7 @@ struct SmartFoodView: View {
                     checkAfter = 0
                 }
             }
-            Button("Annulla", role: .cancel) {}
+            Button("Annulla", role: .cancel) { editingMeal = nil }
         }
         .task(id: photo) {
             guard let selection = photo else { return }
