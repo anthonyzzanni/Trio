@@ -21,6 +21,16 @@ struct FeatureSettingsView: BaseView {
             Section(
                 header: Text("Trio Features"),
                 content: {
+                    NavigationLink {
+                        AZCopilot(resolver: resolver)
+                    } label: {
+                        Label("Copilot", systemImage: "calendar.badge.clock")
+                    }
+                    NavigationLink {
+                        SmartFoodView()
+                    } label: {
+                        Label("Pasto intelligente", systemImage: "fork.knife.circle")
+                    }
                     Text("Treatments").navigationLink(to: .treatmentsSettings, from: self)
                     Text("Shortcuts").navigationLink(to: .shortcutsConfig, from: self)
                     Text("Remote Control").navigationLink(to: .remoteControlConfig, from: self)

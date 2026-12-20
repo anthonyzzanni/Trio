@@ -469,8 +469,8 @@
         },
         "it" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Trio uses alarms so urgent glucose and pump alerts can reach you even when your phone is silenced or a Focus is on."
+            "state" : "translated",
+            "value" : "Trio usa gli allarmi per avvisarti di problemi urgenti con la glicemia o il microinfusore anche in modalità Silenzioso o con una modalità di concentrazione attiva."
           }
         },
         "ko" : {
@@ -860,7 +860,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "To create events with glucose values, so they can be viewed on Apple Watch and CarPlay"
+            "value" : "Trio can create glucose events for Apple Watch and CarPlay. Copilot can show the next 24 hours of calendar events on request."
           }
         },
         "es" : {
@@ -884,7 +884,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Per creare eventi con valori di glucosio, in modo che possano essere visualizzati su Apple Watch e CarPlay"
+            "value" : "Trio può creare eventi glicemici per Apple Watch e CarPlay. Su richiesta Copilot mostra gli eventi delle prossime 24 ore."
           }
         },
         "ko" : {
@@ -1159,8 +1159,8 @@
         },
         "it" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Camera is used to scan the code on your Dexcom sensor packaging."
+            "state" : "translated",
+            "value" : "Trio usa la fotocamera per leggere il codice sulla confezione del sensore Dexcom."
           }
         },
         "ko" : {
@@ -1548,7 +1548,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Health App is used to store blood glucose, insulin and carbohydrates"
+            "value" : "Trio reads health data for diabetes management. On request Copilot reads steps, active energy, heart rate, sleep and workouts to show activity alongside glucose history."
           }
         },
         "es" : {
@@ -1572,7 +1572,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'app Salute è usata per memorizzare glicemie, insulina e carboidrati"
+            "value" : "Trio legge i dati sanitari per la gestione del diabete. Su richiesta Copilot legge passi, energia attiva, frequenza cardiaca, sonno e allenamenti per confrontare attività e storico glicemico."
           }
         },
         "ko" : {
@@ -1846,7 +1846,7 @@
         },
         "it" : {
           "stringUnit" : {
-            "state" : "new",
+            "state" : "translated",
             "value" : ""
           }
         },

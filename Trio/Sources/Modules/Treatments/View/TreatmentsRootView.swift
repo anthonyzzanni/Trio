@@ -724,13 +724,13 @@ extension Treatments {
                 RoundedRectangle(cornerRadius: 15)
                     .fill(
                         colorScheme == .dark
-                            ? Color(red: 0.03921568627, green: 0.133333333, blue: 0.2156862745)
+                            ? Color.chart
                             : Color.insulin.opacity(0.2)
                     )
                     .frame(height: 56)
                     .shadow(
                         color: colorScheme == .dark
-                            ? Color(red: 0.02745098039, green: 0.1098039216, blue: 0.1411764706)
+                            ? Color.black.opacity(0.65)
                             : Color.black.opacity(0.33),
                         radius: 3
                     )

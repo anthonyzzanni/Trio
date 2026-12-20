@@ -44,6 +44,7 @@ struct LiveActivityAttributes: ActivityAttributes {
 
         /// true for the first state that is set on the activity
         let isInitialState: Bool
+        var routineTime: Date? = nil
     }
 
     struct ContentAdditionalState: Codable, Hashable {
