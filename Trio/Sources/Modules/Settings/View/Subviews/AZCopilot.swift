@@ -209,13 +209,14 @@ struct AZCopilot: View {
         }
     }
 
-    private func row(_ item: AZRoutine, day: Date) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(item.name).font(.headline)
-            Text(item.days.map { labels[$0] }.joined(separator: " · ") + String(format: "   %02d:%02d", item.hour, item.minute))
-            if item.reminders { Text("Promemoria con \(item.lead) min di anticipo").font(.caption) }
-            Text(item.kind.rawValue + " · " + String(item.plannedMinutes ?? 90) + " min · " + (item.effort ?? "Da definire"))
-                .font(.subheadline)
+    @ViewBuilder private func profileSummary(_ item: AZRoutine) -> some View {
+        let minutes = item.plannedMinutes ?? 90
+        let intensity = item.effort ?? "Da definire"
+        if item.kind.workout != nil {
+            Text("\(item.kind.rawValue) · \(minutes) min · \(intensity)").font(.subheadline)
+        } else {
+            Text(item.kind.rawValue).font(.subheadline)
+        }
             if let uri = item.profileURI {
                 if let profile = profiles.first(where: { $0.id == uri }) {
                     Text("Associato · " + profile.name).font(.subheadline.bold())
@@ -223,6 +224,14 @@ struct AZCopilot: View {
                 } else { Text("Preset non disponibile. Rivedi l’associazione.").foregroundStyle(.orange) }
             }
             Button("Sport e preset") { changing = item }.buttonStyle(.borderless)
+    }
+
+    private func row(_ item: AZRoutine, day: Date) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(item.name).font(.headline)
+            Text(item.days.map { labels[$0] }.joined(separator: " · ") + String(format: "   %02d:%02d", item.hour, item.minute))
+            if item.reminders { Text("Promemoria con \(item.lead) min di anticipo").font(.caption) }
+            profileSummary(item)
             if let start = item.occurrence(day) {
                 Text("Oggi · " + (item.answers[item.key(day)] ?? "Da confermare")).foregroundStyle(.secondary)
                 HStack {

@@ -30,3 +30,19 @@ Queste associazioni non stabiliscono cause, non prevedono la glicemia futura e n
 ## Verifiche prima dell’uso
 
 In simulazione controlla una porzione intera e dimezzata, la rimozione delle voci, il riavvio dell’app, la negazione dei permessi, l’assenza di rete, l’eventuale duplicazione delle letture e un promemoria che attraversa la mezzanotte. Verifica che il diario non generi eventi di trattamento. Usa dati fittizi per queste prove.
+
+## Profili sportivi e fine allenamento
+
+1. In **Impostazioni → Funzioni → Copilot**, apri **Sport e preset** sulla routine già salvata. Seleziona sport, durata prevista, intensità e, se vuoi, un preset già presente in Trio. Salva l’associazione. Verifica di nuovo la scelta se cambi sport. Le vecchie routine contenenti la parola Tennis sono riconosciute per nome. La durata iniziale di 90 minuti è modificabile e riguarda soltanto l’agenda.
+2. **Apri regolazioni di Trio** porta ai controlli originali. Il preset associato è un riferimento e non indica quale profilo è attivo. Un override può modificare più parametri. La percentuale visualizzata non descrive necessariamente la basale erogata. L’obiettivo è indicato in mg/dL. Se il preset è stato eliminato o ricreato, selezionalo di nuovo.
+3. Per il riconoscimento attiva **Rileva da Salute** e autorizza la lettura degli allenamenti. Avvia la registrazione su Watch e terminala quando hai finito. Il riconoscimento dipende dall’arrivo di un allenamento concluso in Salute, anche da altre sorgenti. Non si basa sull’inattività o sulla sola frequenza cardiaca.
+4. Serve un’unica sessione dello stesso sport iniziata entro 60 minuti dall’orario della routine. Le registrazioni contrassegnate come manuali sono escluse. Per la palestra valgono gli allenamenti di forza tradizionali o funzionali. I dati recenti vengono riletti all’apertura di Trio. Il riepilogo è temporaneo. La fine inserita manualmente viene salvata nel diario della routine e può essere annullata.
+5. Se hai autorizzato le notifiche, Copilot può inviare un avviso discreto per un allenamento concluso nelle ultime due ore dopo l’attivazione. iOS può ritardare la consegna o limitarla a quando riapri Trio. In caso di dati mancanti o ambigui usa **Ho finito · solo diario**.
+6. La settimana continua normalmente. La fine della sessione non interrompe né prolunga l’override o l’obiettivo temporaneo e non ripristina la basale. Controlla in Trio l’eventuale regolazione attiva e la scadenza. La gestione resta quella originale di Trio. Non usare l’avviso come conferma del ripristino della terapia.
+
+### Prove con microinfusore simulato
+
+- Verifica che la routine già salvata conservi orario e giorni dopo l’aggiornamento.
+- Associa e scollega un preset. Nessuna delle due azioni deve attivarlo.
+- Prova un allenamento compatibile, uno sport diverso, due sessioni sovrapposte e la negazione dei permessi.
+- Controlla la fine manuale, l’annullamento e la visualizzazione del profilo nelle regolazioni. Lo stato terapeutico non deve cambiare per effetto di Copilot.
