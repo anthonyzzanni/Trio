@@ -17,3 +17,12 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
           bash check-az-guide.sh
           xcodebuild build -workspace Trio.xcworkspace -scheme Trio -destination 'generic/platform=iOS Simulator' -quiet COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,ds in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in r for d in ds if d["name"].startswith("iPhone")))')
+          xcrun simctl bootstatus "$device" -b
+          app="$RUNNER_TEMP/AZBuild/Build/Products/Debug-iphonesimulator/Trio.app"
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+          xcrun simctl install "$device" "$app"
+          launch=$(xcrun simctl launch "$device" "$bundle")
+          sleep 12
+          ps -p "${launch##* }" -o comm= | grep '/Trio.app/Trio'
+          echo 'Trio running after launch'
