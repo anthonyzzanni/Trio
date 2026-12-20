@@ -16,13 +16,16 @@ jobs:
       - run: |
           sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
           bash check-az-guide.sh
-          xcodebuild build -derivedDataPath "$RUNNER_TEMP/AZBuild" -workspace Trio.xcworkspace -scheme Trio -destination 'generic/platform=iOS Simulator' -quiet COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
+          xcodebuild build -derivedDataPath "$RUNNER_TEMP/AZBuild" -workspace Trio.xcworkspace -scheme Trio -destination 'generic/platform=iOS Simulator' -quiet COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=YES
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,ds in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in r for d in ds if d["name"].startswith("iPhone")))')
           xcrun simctl bootstatus "$device" -b
           app="$RUNNER_TEMP/AZBuild/Build/Products/Debug-iphonesimulator/Trio.app"
           bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
           xcrun simctl install "$device" "$app"
-          launch=$(xcrun simctl launch "$device" "$bundle")
-          sleep 12
-          ps -p "${launch##* }" -o comm= | grep '/Trio.app/Trio'
-          echo 'Trio running after launch'
+          xcrun simctl launch "$device" "$bundle"
+          sleep 20
+          xcrun simctl spawn "$device" launchctl list | grep -F "$bundle" | awk '$1 ~ /^[0-9]+$/ {print "Running PID", $1; ok=1} END {exit !ok}' || {
+            ls ~/Library/Logs/DiagnosticReports/ | grep Trio || true
+            xcrun simctl spawn "$device" log show --last 1m --predicate 'process == "Trio"' | tail -15
+            exit 1
+          }
