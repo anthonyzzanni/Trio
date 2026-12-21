@@ -5,7 +5,7 @@ import Vision
 import UserNotifications
 
 // Standalone food journal. No writes to Trio treatments, HealthKit or Nightscout.
-struct FoodPortion: Codable, Identifiable {
+struct FoodPortion: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
     var weight: Double
@@ -102,11 +102,85 @@ struct SmartFoodView: View {
     @State private var editingMeal: UUID?
 
     private static let guideCatalog = examples + [
+        FoodPortion(name: "Zucchine crude", weight: 100, quarters: 4, carbs: 2.1, fat: 0.3, protein: 1.2, source: "Stima indicativa · verifica ingredienti e peso"),
+        FoodPortion(name: "Passata di pomodoro", weight: 100, quarters: 4, carbs: 4, fat: 0.2, protein: 1.5, source: "Stima indicativa · verifica ingredienti e peso"),
+        FoodPortion(name: "Melanzane crude", weight: 100, quarters: 4, carbs: 2.9, fat: 0.2, protein: 1, source: "Stima indicativa · verifica ingredienti e peso"),
+        FoodPortion(name: "Peperoni crudi", weight: 100, quarters: 4, carbs: 4, fat: 0.3, protein: 1, source: "Stima indicativa · verifica ingredienti e peso"),
+        FoodPortion(name: "Cipolla cruda", weight: 100, quarters: 4, carbs: 7.6, fat: 0.1, protein: 1.1, source: "Stima indicativa · verifica ingredienti e peso"),
+        FoodPortion(name: "Basilico fresco", weight: 100, quarters: 4, carbs: 1, fat: 0.6, protein: 3.2, source: "Stima indicativa · verifica ingredienti e peso"),
+        FoodPortion(name: "Aglio crudo", weight: 100, quarters: 4, carbs: 31, fat: 0.5, protein: 6.4, source: "Stima indicativa · verifica ingredienti e peso"),
         FoodPortion(name: "Pasta di lenticchie secca", weight: 100, quarters: 4, carbs: 50, fat: 2, protein: 25, source: "Esempio indicativo · controlla la confezione"),
         FoodPortion(name: "Pasta di grano cotta", weight: 100, quarters: 4, carbs: 29, fat: 1, protein: 6, source: "Stima indicativa · varia con la cottura"),
         FoodPortion(name: "Manzo magro cotto", weight: 100, quarters: 4, carbs: 0, fat: 8, protein: 28, source: "Esempio indicativo · verifica taglio e cottura"),
         FoodPortion(name: "Fagiolini bolliti", weight: 100, quarters: 4, carbs: 4.7, fat: 0.3, protein: 1.9, source: "Stima indicativa · senza olio")
     ]
+
+    private static let draftURL = AZJournal.directory.appendingPathComponent("AZFoodDraft-v1.json")
+    @State private var draftStatus = ""
+    @State private var discard = false
+    @State private var draftReady = false
+    private var snapshot: AZMealDraft {
+        AZMealDraft(text: descriptionText, rows: lines, items: plate, time: mealTime, target: editingMeal)
+    }
+
+    private func persist() {
+        guard draftReady else { return }
+        let value = snapshot
+        do {
+            try AZJournal.write(value.empty ? [] : [value], to: Self.draftURL)
+            draftStatus = value.empty ? "" : "Bozza salvata su questo iPhone"
+        } catch {
+            draftStatus = "Bozza non salvata. Sblocca iPhone e riprova."
+        }
+    }
+
+    private func restore() {
+        do {
+            if let saved = try AZJournal.read(AZMealDraft.self, at: Self.draftURL).first {
+                descriptionText = saved.text
+                lines = saved.rows
+                plate = saved.items
+                mealTime = min(saved.time, Date())
+                editingMeal = records.first(where: { $0.id == saved.target })?.id
+            }
+            draftReady = true
+        } catch {
+            draftStatus = "Bozza non leggibile. Riapri la schermata con iPhone sbloccato."
+        }
+    }
+
+    private func online(_ phrase: String) -> URL? {
+        var url = URLComponents(string: "https://it.openfoodfacts.org/cgi/search.pl")
+        url?.queryItems = [URLQueryItem(name: "search_terms", value: phrase), URLQueryItem(name: "action", value: "process")]
+        return url?.url
+    }
+
+    private var basket: some View {
+        Section {
+            if !draftStatus.isEmpty {
+                Label(draftStatus, systemImage: "doc.text")
+                    .font(.footnote)
+            }
+            if !plate.isEmpty {
+                Text("In bozza · " + plate.map { $0.name }.joined(separator: ", ")).font(.headline)
+                summary(plate)
+                Text("Per aggiungere un’altra portata, descrivila qui sotto. Conferma il pasto nel Totale del piatto.").font(.caption)
+            }
+            if !snapshot.empty {
+                Button("Elimina bozza", role: .destructive) { discard = true }
+                    .confirmationDialog("Eliminare la bozza e tutte le portate?", isPresented: $discard, titleVisibility: .visible) {
+                        Button("Elimina bozza", role: .destructive) {
+                            plate = []
+                            lines = []
+                            descriptionText = ""
+                            editingMeal = nil
+                            mealTime = Date()
+                            checkAfter = 0
+                        }
+                    }
+            }
+        }
+    }
 
     private func estimate(_ line: AZMealLine) -> FoodPortion? {
         guard var item = Self.guideCatalog.first(where: { $0.name == line.choice }),
@@ -125,6 +199,15 @@ struct SmartFoodView: View {
                 ForEach(Self.guideCatalog) { food in Text(food.name).tag(food.name) }
             }
             field("Grammi", binding.grams)
+            if let last = records.sorted(by: { $0.date > $1.date }).flatMap({ $0.items }).first(where: { $0.name == line.choice }) {
+                Button("Usa ultima porzione · " + formatted(last.grams) + " g") {
+                    binding.wrappedValue.grams = formatted(last.grams)
+                }.buttonStyle(.borderless)
+            }
+            if line.choice.isEmpty, let url = online(line.phrase) {
+                SwiftUI.Link("Cerca su Open Food Facts", destination: url)
+                Text("Aprendo il link invii questa voce al sito. Verifica i dati e inseriscili manualmente.").font(.caption)
+            }
             if let item = estimate(line) {
                 Text((line.assumed ? "Peso iniziale ipotizzato. " : "") + item.source)
                     .font(.caption).foregroundStyle(.secondary)
@@ -158,7 +241,7 @@ struct SmartFoodView: View {
                         Text("Totale con il piatto in bozza").font(.headline)
                         summary(plate + foods)
                     }
-                    Button("Aggiungi alla bozza") {
+                    Button(plate.isEmpty ? "Aggiungi alla bozza" : "Aggiungi altra portata") {
                         if plate.isEmpty && editingMeal == nil { mealTime = Date() }
                         plate += foods
                         lines = []
@@ -168,7 +251,7 @@ struct SmartFoodView: View {
                 }
             }
         } header: { Text("Cosa mangi oggi?") } footer: {
-            Text("Scrivi o detta un alimento per volta separandoli con virgole. Controlla ingredienti, pesi a crudo o cotto e condimenti. Le porzioni proposte sono ipotesi. Solo diario locale, mai per calcolare boli.")
+            Text("Controlla le ricette proposte, soprattutto olio e condimenti. Scorri a sinistra per togliere ingredienti duplicati. Scrivi o detta un alimento per volta separandoli con virgole. Controlla ingredienti, pesi a crudo o cotto e condimenti. Le porzioni proposte sono ipotesi. Solo diario locale, mai per calcolare boli.")
         }
     }
 
@@ -217,10 +300,10 @@ struct SmartFoodView: View {
             }
             if !detected.isEmpty {
                 Text("Ipotesi da verificare · " + detected).font(.footnote)
-                Button("Stima dalla foto nella guida in alto") {
-                    descriptionText = detected
-                    lines = AZMealLine.parse(detected, catalog: Self.guideCatalog)
-                }.disabled(!lines.isEmpty || !descriptionText.isEmpty)
+                Button("Aggiungi il suggerimento alla descrizione") {
+                    descriptionText += (descriptionText.isEmpty ? "" : ", ") + detected
+                    detected = ""
+                }.disabled(!lines.isEmpty)
                 Button("Cerca nel catalogo") { search = detected }
             }
             TextField("Codice a barre", text: $barcode).keyboardType(.numberPad).focused($editing)
@@ -481,7 +564,7 @@ struct SmartFoodView: View {
                                 editingMeal = record.id
                             }.disabled(locked)
                         }
-                        Button("Riutilizza il pasto") { plate = record.items; mealTime = Date() }.disabled(!plate.isEmpty)
+                        Button("Riutilizza il pasto") { plate = record.items.map { item in var copy = item; copy.id = UUID(); return copy }; mealTime = Date() }.disabled(!plate.isEmpty)
                     }
                 }.onDelete { indices in
                     var copy = records
@@ -491,13 +574,14 @@ struct SmartFoodView: View {
                     if save(copy) { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids) }
                 }
             } header: { Text("Pasti confermati") } footer: {
-                Text("Per integrare un pasto, prepara le nuove porzioni in bozza e apri il pasto qui. Scorri a sinistra per eliminare. I pasti confermati alimentano i suggerimenti per frequenza. Le foto non vengono salvate dall’app. Le bozze si perdono uscendo.")
+                Text("Per integrare un pasto, prepara le nuove porzioni in bozza e apri il pasto qui. Scorri a sinistra per eliminare. I pasti confermati alimentano i suggerimenti per frequenza. Le foto non vengono salvate dall’app. La descrizione, le porzioni guidate e le portate aggiunte restano sul dispositivo.")
             }
         }
     }
 
     var body: some View {
         Form {
+            basket.listRowBackground(Color.chart)
             guided.listRowBackground(Color.chart)
             editor.listRowBackground(Color.chart)
             journal.listRowBackground(Color.chart)
@@ -516,12 +600,15 @@ struct SmartFoodView: View {
             guard !loaded else { return }
             do {
                 records = try AZJournal.read(FoodRecord.self, at: file)
+                restore()
                 locked = false
                 loaded = true
             } catch {
                 message = "Diario non leggibile. Salvataggio bloccato per proteggere i dati esistenti."
             }
         }
+        .onChange(of: snapshot) { _, _ in persist() }
+        .onDisappear { persist() }
         .alert("Diario pasti", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
             Button("OK") { message = "" }
         } message: { Text(message) }
