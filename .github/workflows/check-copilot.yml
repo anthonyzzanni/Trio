@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   simulator:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
@@ -14,7 +14,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - run: |
-          sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
+          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
           bash check-az-guide.sh
           xcodebuild build -derivedDataPath "$RUNNER_TEMP/AZBuild" -workspace Trio.xcworkspace -scheme Trio -destination 'generic/platform=iOS Simulator' -quiet COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=YES
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,ds in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in r for d in ds if d["name"].startswith("iPhone")))')
