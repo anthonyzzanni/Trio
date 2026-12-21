@@ -101,7 +101,9 @@ struct SmartFoodView: View {
     @State private var lines: [AZMealLine] = []
     @State private var editingMeal: UUID?
 
-    private static let guideCatalog = examples + [
+    static let guideCatalog = examples + [
+        FoodPortion(name: "Pesto alla genovese", weight: 100, quarters: 4, carbs: 6, fat: 47, protein: 5, source: "Esempio indicativo · controlla la confezione"),
+        FoodPortion(name: "Cotoletta impanata", weight: 100, quarters: 4, carbs: 15, fat: 13, protein: 20, source: "Esempio indicativo · verifica carne, panatura e cottura"),
         FoodPortion(name: "Zucchine crude", weight: 100, quarters: 4, carbs: 2.1, fat: 0.3, protein: 1.2, source: "Stima indicativa · verifica ingredienti e peso"),
         FoodPortion(name: "Passata di pomodoro", weight: 100, quarters: 4, carbs: 4, fat: 0.2, protein: 1.5, source: "Stima indicativa · verifica ingredienti e peso"),
         FoodPortion(name: "Melanzane crude", weight: 100, quarters: 4, carbs: 2.9, fat: 0.2, protein: 1, source: "Stima indicativa · verifica ingredienti e peso"),
