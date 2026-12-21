@@ -19,6 +19,17 @@ precondition(Fixture.parse("pasta e lenticchie").map { $0.choice } == ["Pasta se
 precondition(Fixture.parse("82,5 g di pasta di lenticchie, mela 110g").map { $0.grams } == ["82.5","110"])
 precondition(Fixture.parse("cibo sconosciuto").first?.choice == "")
 precondition(Fixture.parse("pasta cotta")[0].choice == "Pasta di grano cotta")
+let menu = Fixture.parse("pasta e zucchine , carne alla pizzaiola")
+precondition(menu.map { $0.choice } == ["Pasta secca", "Zucchine crude", "Manzo magro cotto", "Passata di pomodoro", "Olio di oliva"])
+precondition(menu.map { $0.grams } == ["80", "150", "150", "80", "10"])
+precondition(menu.allSatisfy { $0.assumed })
+let snapshot = AZMealDraft(text: "pasta", rows: menu, items: [], time: Date(timeIntervalSince1970: 1234567890), target: UUID())
+let restored = try JSONDecoder().decode(AZMealDraft.self, from: JSONEncoder().encode(snapshot))
+precondition(restored == snapshot)
+for key in ["pasta al pomodoro", "caprese", "pasta al tonno", "pasta alle zucchine"] {
+    let ingredients = Fixture.parse(key)
+    precondition(ingredients.count >= 3 && ingredients.allSatisfy { !$0.choice.isEmpty })
+}
 print("Verifica guida riuscita")
 EOF
 } > "$tmp/main.swift"

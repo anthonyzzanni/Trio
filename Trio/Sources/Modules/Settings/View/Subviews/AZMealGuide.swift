@@ -1,7 +1,7 @@
 import Foundation
 
-struct AZMealLine: Identifiable {
-    let id = UUID()
+struct AZMealLine: Identifiable, Codable, Equatable {
+    var id = UUID()
     let phrase: String
     var choice: String
     var grams: String
@@ -9,6 +9,10 @@ struct AZMealLine: Identifiable {
 
     static func parse(_ text: String, catalog: [FoodPortion]) -> [Self] {
         let aliases = [
+            "zucchina":"Zucchine crude", "zucchine":"Zucchine crude", "passata":"Passata di pomodoro",
+            "olio evo":"Olio di oliva", "spaghetti":"Pasta secca", "penne":"Pasta secca",
+            "pomodori":"Pomodoro crudo", "melanzane":"Melanzane crude", "peperoni":"Peperoni crudi",
+            "cipolla":"Cipolla cruda", "basilico":"Basilico fresco", "aglio":"Aglio crudo",
             "pasta di lenticchie": "Pasta di lenticchie secca", "pasta d lenticchie": "Pasta di lenticchie secca",
             "pasta di lenticchie rosse": "Pasta di lenticchie secca", "pasta cotta": "Pasta di grano cotta",
             "pasta": "Pasta secca", "pasta cruda": "Pasta secca", "carne": "Manzo magro cotto",
@@ -17,7 +21,7 @@ struct AZMealLine: Identifiable {
             "olio": "Olio di oliva", "riso": "Riso bianco a grano lungo cotto", "uova": "Uovo sodo",
             "yogurt": "Yogurt greco bianco magro"
         ]
-        let portions = ["pasta":80, "riso":150, "carne":100, "manzo":100, "fagiolini":150, "olio":10,
+        let portions = ["zucchine":150, "passata":80, "basilico":3, "aglio":3, "cipolla":30, "pasta":80, "riso":150, "carne":100, "manzo":100, "fagiolini":150, "olio":10,
                         "pane":50, "uovo":50, "pizza":350, "mela":150, "banana":120, "yogurt":125,
                         "lenticchie":150, "pollo":120, "petto":120, "gelato":80]
         func sub(_ s: String, _ pattern: String, _ replacement: String = "") -> String {
@@ -26,9 +30,24 @@ struct AZMealLine: Identifiable {
         }
         let raw = sub(text.lowercased(), #"(?<=\d),(?=\d)"#, ".")
         let parts = sub(raw, #"[,;+\n]|\s+(?:e|ed|poi|con)\s+|\s+d\s+(?=una?\b)"#, ";")
-        return parts.split(separator: ";").compactMap { part in
+        let recipes = [
+            "carne alla pizzaiola": ["150 g manzo", "80 g passata", "10 g olio"],
+            "pasta al pomodoro": ["80 g pasta", "80 g passata", "5 g olio", "3 g basilico"],
+            "spaghetti al pomodoro": ["80 g pasta", "80 g passata", "5 g olio", "3 g basilico"],
+            "pasta alle zucchine": ["80 g pasta", "150 g zucchine", "5 g olio"],
+            "pasta al tonno": ["80 g pasta", "60 g tonno", "5 g olio"],
+            "caprese": ["125 g mozzarella", "150 g pomodoro", "5 g olio", "3 g basilico"]
+        ]
+        let partsList = parts.split(separator: ";").map { sub(String($0), #"^(?:oggi )?(?:mangio |ho mangiato |aggiungo )?(?:una porzione di |una fetta di |un piatto di )?"#) }
+        return partsList.flatMap { rawPart -> [Self] in
+            let part = rawPart.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let ingredients = recipes[part] {
+                return parse(ingredients.joined(separator: ","), catalog: catalog).map {
+                    Self(phrase: part + " · " + $0.choice, choice: $0.choice, grams: $0.grams, assumed: true)
+                }
+            }
             let phrase = sub(String(part), #"[?!“”]|\.$"#)
-            guard !phrase.isEmpty else { return nil }
+            guard !phrase.isEmpty else { return [] }
             var key = sub(phrase, #"^(?:oggi )?(?:mangio |ho mangiato |aggiungo )?"#)
             let weight = #"\b\d+(?:\.\d+)?\s*(?:grammi|gr|g)\b"#
             let amount = key.range(of: weight, options: .regularExpression).map { sub(String(key[$0]), #"[^\d.]"#) }
@@ -41,7 +60,17 @@ struct AZMealLine: Identifiable {
             }?.name ?? ""
             let first = String(name.lowercased().split(separator: " ").first ?? "")
             let standard = name == "Pasta di grano cotta" ? 180 : portions[first] ?? 100
-            return Self(phrase: phrase, choice: name, grams: amount ?? (name.isEmpty ? "" : String(standard)), assumed: amount == nil)
+            return [Self(phrase: phrase, choice: name, grams: amount ?? (name.isEmpty ? "" : String(standard)), assumed: amount == nil)]
         }
     }
+}
+
+
+struct AZMealDraft: Codable, Equatable {
+    var text: String
+    var rows: [AZMealLine]
+    var items: [FoodPortion]
+    var time: Date
+    var target: UUID?
+    var empty: Bool { text.isEmpty && rows.isEmpty && items.isEmpty }
 }
