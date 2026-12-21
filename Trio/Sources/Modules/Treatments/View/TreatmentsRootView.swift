@@ -19,6 +19,8 @@ extension Treatments {
 
         @State var state = StateModel()
 
+        @State private var mealDescription = ""
+        @State private var showMealReview = false
         @State private var showPresetSheet = false
         @State private var autofocus: Bool = true
         @State private var calculatorDetent = PresentationDetent.large
@@ -215,6 +217,46 @@ extension Treatments {
             .buttonStyle(.plain)
             .animation(.easeInOut(duration: 0.15), value: isSelected)
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        }
+
+        private var mealEntry: some View {
+            Section {
+                TextField("Cosa mangi? Es. pasta al pesto, cotoletta", text: $mealDescription, axis: .vertical)
+                    .lineLimit(1...4)
+                if !mealDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if mealFieldsAvailable {
+                        Button("Controlla ingredienti e grammi") {
+                            focusedField = nil
+                            showMealReview = true
+                        }.buttonStyle(.borderless)
+                    } else {
+                        Text("Per importare, i campi dei nutrienti e del bolo devono essere vuoti. Verifica i valori già presenti.")
+                            .font(.footnote)
+                    }
+                }
+            }
+            .listRowBackground(Color.chart)
+            .sheet(isPresented: $showMealReview) {
+                AZMealReview(description: mealDescription, includeFatProtein: state.useFPUconversion) { values, includesFat in
+                    guard mealFieldsAvailable, includesFat == state.useFPUconversion,
+                          values.carbs <= state.maxCarbs,
+                          !includesFat || (values.fat <= state.maxFat && values.protein <= state.maxProtein)
+                    else { return false }
+                    state.carbs = values.carbs
+                    if includesFat {
+                        state.fat = values.fat
+                        state.protein = values.protein
+                    }
+                    mealDescription = ""
+                    showMealReview = false
+                    return true
+                }
+            }
+        }
+
+        private var mealFieldsAvailable: Bool {
+            state.carbs == 0 && state.fat == 0 && state.protein == 0 && state.amount == 0 &&
+                !state.externalInsulin && state.bolusStatus == .noBolus && state.bolusProgress == nil
         }
 
         @ViewBuilder private func carbsTextField() -> some View {
@@ -429,6 +471,7 @@ extension Treatments {
                                     .padding(.vertical)
                             }.listRowBackground(Color.chart)
 
+                            mealEntry
                             Section {
                                 carbsTextField()
                                     .id(FocusedField.carbs)

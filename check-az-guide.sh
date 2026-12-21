@@ -7,8 +7,8 @@ trap 'rm -rf "$tmp"' EXIT
 cat "$d/AZMealGuide.swift"
 sed -n '/^struct FoodPortion:/,/^}/p' "$d/SmartFoodView.swift"
 echo 'enum Fixture {'
-sed -n '/private static let table:/,/private static let guideCatalog = examples + /p' "$d/SmartFoodView.swift" | sed '/@State/d'
-sed -n '/private static let guideCatalog = examples + /,/^    ]/p' "$d/SmartFoodView.swift" | tail -n +2
+sed -n '/private static let table:/,/static let guideCatalog = examples + /p' "$d/SmartFoodView.swift" | sed '/@State/d'
+sed -n '/static let guideCatalog = examples + /,/^    ]/p' "$d/SmartFoodView.swift" | tail -n +2
 echo 'static func parse(_ s:String) -> [AZMealLine] { AZMealLine.parse(s, catalog: guideCatalog) }'
 echo '}'
 cat <<'EOF'
@@ -30,6 +30,12 @@ for key in ["pasta al pomodoro", "caprese", "pasta al tonno", "pasta alle zucchi
     let ingredients = Fixture.parse(key)
     precondition(ingredients.count >= 3 && ingredients.allSatisfy { !$0.choice.isEmpty })
 }
+for phrase in ["pasta e pesto , cotoletta", "pasta al pesto e una cotoletta"] {
+    precondition(Fixture.parse(phrase).map { $0.choice } == ["Pasta secca", "Pesto alla genovese", "Cotoletta impanata"])
+}
+precondition(Fixture.parse("pasta e zucchine, cotoletta").count == 3)
+precondition(AZReviewedGrams("15","2","4")?.carbs == 15)
+for v in ["-3", "1000", "1.5", "", "0"] { precondition(AZReviewedGrams(v, "0", "0") == nil) }
 print("Verifica guida riuscita")
 EOF
 } > "$tmp/main.swift"

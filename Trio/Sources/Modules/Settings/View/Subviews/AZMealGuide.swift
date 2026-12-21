@@ -9,6 +9,9 @@ struct AZMealLine: Identifiable, Codable, Equatable {
 
     static func parse(_ text: String, catalog: [FoodPortion]) -> [Self] {
         let aliases = [
+            "pesto":"Pesto alla genovese", "pesto genovese":"Pesto alla genovese",
+            "cotoletta":"Cotoletta impanata", "cotoletta di pollo":"Cotoletta impanata",
+            "cotoletta alla milanese":"Cotoletta impanata",
             "zucchina":"Zucchine crude", "zucchine":"Zucchine crude", "passata":"Passata di pomodoro",
             "olio evo":"Olio di oliva", "spaghetti":"Pasta secca", "penne":"Pasta secca",
             "pomodori":"Pomodoro crudo", "melanzane":"Melanzane crude", "peperoni":"Peperoni crudi",
@@ -21,7 +24,7 @@ struct AZMealLine: Identifiable, Codable, Equatable {
             "olio": "Olio di oliva", "riso": "Riso bianco a grano lungo cotto", "uova": "Uovo sodo",
             "yogurt": "Yogurt greco bianco magro"
         ]
-        let portions = ["zucchine":150, "passata":80, "basilico":3, "aglio":3, "cipolla":30, "pasta":80, "riso":150, "carne":100, "manzo":100, "fagiolini":150, "olio":10,
+        let portions = ["pesto":25, "cotoletta":150, "zucchine":150, "passata":80, "basilico":3, "aglio":3, "cipolla":30, "pasta":80, "riso":150, "carne":100, "manzo":100, "fagiolini":150, "olio":10,
                         "pane":50, "uovo":50, "pizza":350, "mela":150, "banana":120, "yogurt":125,
                         "lenticchie":150, "pollo":120, "petto":120, "gelato":80]
         func sub(_ s: String, _ pattern: String, _ replacement: String = "") -> String {
@@ -29,7 +32,8 @@ struct AZMealLine: Identifiable, Codable, Equatable {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let raw = sub(text.lowercased(), #"(?<=\d),(?=\d)"#, ".")
-        let parts = sub(raw, #"[,;+\n]|\s+(?:e|ed|poi|con)\s+|\s+d\s+(?=una?\b)"#, ";")
+        let normalized = sub(raw, #"\s+al\s+(?=pesto\b)"#, ";")
+        let parts = sub(normalized, #"[,;+\n]|\s+(?:e|ed|poi|con)\s+|\s+d\s+(?=una?\b)"#, ";")
         let recipes = [
             "carne alla pizzaiola": ["150 g manzo", "80 g passata", "10 g olio"],
             "pasta al pomodoro": ["80 g pasta", "80 g passata", "5 g olio", "3 g basilico"],
@@ -73,4 +77,21 @@ struct AZMealDraft: Codable, Equatable {
     var time: Date
     var target: UUID?
     var empty: Bool { text.isEmpty && rows.isEmpty && items.isEmpty }
+}
+
+struct AZReviewedGrams: Equatable {
+    let carbs: Decimal
+    let fat: Decimal
+    let protein: Decimal
+
+    init?(_ c: String, _ f: String, _ p: String) {
+        func read(_ s: String) -> Decimal? {
+            guard s.range(of: #"^[0-9]{1,3}$"#, options: .regularExpression) != nil else { return nil }
+            return Decimal(string: s)
+        }
+        guard let c = read(c), let f = read(f), let p = read(p), c + f + p > 0 else { return nil }
+        carbs = c
+        fat = f
+        protein = p
+    }
 }
