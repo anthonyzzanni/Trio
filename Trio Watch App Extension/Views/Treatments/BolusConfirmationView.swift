@@ -10,11 +10,7 @@ struct BolusConfirmationView: View {
 
     @FocusState private var isCrownFocused: Bool
 
-    var trioBackgroundColor = LinearGradient(
-        gradient: Gradient(colors: [Color.bgDarkBlue, Color.bgDarkerDarkBlue]),
-        startPoint: .top,
-        endPoint: .bottom
-    )
+    var trioBackgroundColor = Color.black
 
     var body: some View {
         let bolusIncrement = Double(truncating: state.bolusIncrement as NSNumber)

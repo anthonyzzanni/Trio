@@ -16,11 +16,7 @@ struct BolusInputView: View {
         Double(truncating: state.maxBolus as NSNumber)
     }
 
-    var trioBackgroundColor = LinearGradient(
-        gradient: Gradient(colors: [Color.bgDarkBlue, Color.bgDarkerDarkBlue]),
-        startPoint: .top,
-        endPoint: .bottom
-    )
+    var trioBackgroundColor = Color.black
 
     var body: some View {
         let bolusIncrement = Double(truncating: state.bolusIncrement as NSNumber)

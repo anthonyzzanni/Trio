@@ -186,7 +186,7 @@ struct TrendShape: View {
             // Triangle with the color of the last gradient color
             Triangle(deviceType: deviceType)
                 .fill(triangleColor)
-                .overlay { Triangle(deviceType: deviceType, cutouts: cutouts, cutoutsOnly: true).fill(Color.bgDarkBlue) }
+                .overlay { Triangle(deviceType: deviceType, cutouts: cutouts, cutoutsOnly: true).fill(Color.black) }
                 .frame(width: triangleSize, height: triangleSize)
                 .offset(x: triangleOffset)
                 .opacity(isWatchStateDated ? 0 : 1)

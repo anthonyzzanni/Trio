@@ -80,11 +80,7 @@ struct TrioMainWatchView: View {
         isAdjustmentActive(for: state.overridePresets) { $0.isEnabled }
     }
 
-    private var trioBackgroundColor = LinearGradient(
-        gradient: Gradient(colors: [Color.bgDarkBlue, Color.bgDarkerDarkBlue]),
-        startPoint: .top,
-        endPoint: .bottom
-    )
+    private var trioBackgroundColor = Color.black
 
     var body: some View {
         NavigationStack(path: $navigationPath) {

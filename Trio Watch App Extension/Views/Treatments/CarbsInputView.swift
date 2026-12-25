@@ -15,11 +15,7 @@ struct CarbsInputView: View {
         Double(truncating: state.maxCarbs as NSNumber)
     }
 
-    var trioBackgroundColor = LinearGradient(
-        gradient: Gradient(colors: [Color.bgDarkBlue, Color.bgDarkerDarkBlue]),
-        startPoint: .top,
-        endPoint: .bottom
-    )
+    var trioBackgroundColor = Color.black
 
     var body: some View {
         let buttonLabel = continueToBolus ? String(localized: "Proceed", comment: "Button Label to Proceed to Bolus on Watch") :

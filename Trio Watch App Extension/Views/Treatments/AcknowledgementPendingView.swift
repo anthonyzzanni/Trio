@@ -6,11 +6,7 @@ struct AcknowledgementPendingView: View {
     let state: WatchState
     @Binding var shouldNavigateToRoot: Bool
 
-    var trioBackgroundColor = LinearGradient(
-        gradient: Gradient(colors: [Color.bgDarkBlue, Color.bgDarkerDarkBlue]),
-        startPoint: .top,
-        endPoint: .bottom
-    )
+    var trioBackgroundColor = Color.black
 
     var statusIcon: some View {
         switch state.acknowledgementStatus {

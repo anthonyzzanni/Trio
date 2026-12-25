@@ -131,7 +131,7 @@ struct GlucoseTrendView: View {
                 Circle()
                     .stroke(loopColor, lineWidth: lineWidth)
                     .frame(width: circleSize, height: circleSize)
-                    .background(Circle().fill(Color.bgDarkBlue))
+                    .background(Circle().fill(Color.black))
                     .shadow(color: loopColor, radius: shadowRadius)
 
                 TrendShape(
